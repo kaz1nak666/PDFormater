@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF форматер емае</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --panel-bg: rgba(20, 20, 25, 0.85);
+            --panel-border: rgba(255, 255, 255, 0.08);
+            --accent-color: #007aff;
+            
+            /* Настройки листа А4 */
+            --doc-bg: #09090b;
+            --doc-text: #ffffff;
+            --card-bg: rgba(255, 255, 255, 0.03);
+            --card-border: rgba(255, 255, 255, 0.08);
+            --card-radius: 16px;
+            --card-shadow: none;
+            
+            /* Динамический шрифт документа */
+            --doc-font: 'Inter', sans-serif;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #09090b;
+            color: #eeeeee;
+            min-height: 100vh;
+            display: flex;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* Боковая панель управления */
+        .control-panel {
+            width: 360px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(30px);
+            -webkit-backdrop-filter: blur(30px);
+            border-right: 1px solid var(--panel-border);
+            padding: 25px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            height: 100vh;
+            position: fixed;
+            left: 0;
+            top: 0;
+            z-index: 100;
+            overflow-y: auto;
+        }
+
+        .panel-title {
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            text-transform: uppercase;
+            background: linear-gradient(135deg, #fff 0%, #a1a1a6 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .panel-desc {
+            font-size: 11px;
+            color: #86868b;
+            margin-top: -3px;
+            margin-bottom: 5px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            background: rgba(255,255,255,0.02);
+            padding: 12px;
+            border-radius: 14px;
+            border: 1px solid rgba(255,255,255,0.04);
+        }
+
+        .control-group label {
+            font-size: 10px;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.4);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .btn {
+            background: var(--accent-color);
+            color: #fff;
+            border: none;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: center;
+        }
+
+        .btn:hover {
+            opacity: 0.9;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: #f5f5f7;
+        }
+
+        .btn-danger {
+            background: rgba(255, 59, 48, 0.15);
+            border: 1px solid rgba(255, 59, 48, 0.2);
+            color: #ff453a;
+        }
+
+        .btn-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .layout-btn-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 5px;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            accent-color: var(--accent-color);
+            cursor: pointer;
+            height: 4px;
+            background: rgba(255,255,255,0.1);
+        }
+
+        .color-picker-wrapper {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(0,0,0,0.2);
+            padding: 6px 10px;
+            border-radius: 6px;
+        }
+
+        input[type="color"] {
+            border: none;
+            width: 30px;
+            height: 22px;
+            border-radius: 4px;
+            cursor: pointer;
+            background: transparent;
+        }
+
+        .workspace {
+            margin-left: 360px;
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 40px;
+            background: #141416;
+            min-height: 100vh;
+        }
+
+        .a4-page {
+            width: 210mm;
+            height: 297mm;
+            background: var(--doc-bg);
+            color: var(--doc-text);
+            font-family: var(--doc-font);
+            padding: 45px;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            transition: background 0.3s, color 0.3s;
+        }
+
+        .glow-sphere {
+            position: absolute;
+            border-radius: 50%;
+            cursor: move;
+            z-index: 0;
+            transform: translate(-50%, -50%);
+            border: 2px dashed transparent;
+            transition: border-color 0.2s;
+        }
+
+        .doc-wrapper {
+            position: relative;
+            z-index: 10;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+
+        header, .section, [contenteditable="true"], .card, .btn-add-card {
+            pointer-events: auto;
+        }
+
+        [contenteditable="true"] {
+            border: 1px dashed transparent;
+            padding: 2px 6px;
+            border-radius: 6px;
+            outline: none;
+            user-select: text;
+        }
+
+        header h1 {
+            font-size: 30px;
+            font-weight: 800;
+            letter-spacing: -1px;
+            text-align: center;
+        }
+
+        .section {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .section-header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .section-title {
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: rgba(255, 255, 255, 0.5);
+            border-left: 3px solid var(--accent-color);
+            padding-left: 10px;
+        }
+
+        .btn-add-card {
+            background: rgba(255,255,255,0.05);
+            border: 1px dashed rgba(255,255,255,0.2);
+            color: rgba(255,255,255,0.6);
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .grid {
+            display: grid;
+            gap: 15px;
+            height: 36vh;
+            transition: all 0.3s ease;
+        }
+        
+        .grid-3-col { grid-template-columns: repeat(3, 1fr); }
+        .grid-2-big { grid-template-columns: repeat(2, 1fr); }
+        .grid-accent { grid-template-columns: 2fr 1fr; }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: var(--card-radius);
+            box-shadow: var(--card-shadow);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            position: relative;
+            cursor: grab;
+            transition: transform 0.2s, opacity 0.2s;
+            backdrop-filter: blur(10px); /* Glassmorphism background */
+        }
+
+        .card.dragging {
+            opacity: 0.4;
+            transform: scale(0.96);
+        }
+
+        .btn-delete-card {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 20px;
+            height: 20px;
+            background: rgba(255, 59, 48, 0.8);
+            border: none;
+            border-radius: 50%;
+            color: white;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 35;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        /* Кнопка тумблера Fill/Contain */
+        .btn-mode-toggle {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            padding: 2px 6px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 4px;
+            color: white;
+            font-size: 8px;
+            font-weight: 800;
+            text-transform: uppercase;
+            cursor: pointer;
+            z-index: 35;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .card:hover .btn-delete-card,
+        .card:hover .btn-mode-toggle {
+            opacity: 1;
+        }
+
+        .upload-zone {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            z-index: 40;
+            padding: 10px;
+            text-align: center;
+        }
+
+        .card:hover .upload-zone.empty,
+        .upload-zone.dragover {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .img-box {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            z-index: 1;
+        }
+
+        /* Стили для Cover / Contain */
+        .img-box img {
+            position: absolute;
+            cursor: move;
+            user-select: none;
+            transition: transform 0.1s ease-out;
+        }
+
+        .card.mode-cover .img-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            inset: 0;
+        }
+
+        /* Градиентная подложка для текста */
+        .card-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 50%;
+            background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 100%);
+            z-index: 2;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .card.has-img .card-overlay {
+            opacity: 1;
+        }
+
+        .zoom-slider-panel {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            background: rgba(10, 10, 12, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 5px 8px;
+            border-radius: 20px;
+            z-index: 30;
+            display: none;
+            align-items: center;
+        }
+
+        .card:hover .zoom-slider-panel.has-img {
+            display: flex;
+        }
+
+        .label {
+            position: absolute;
+            bottom: 12px;
+            left: 10px;
+            right: 10px;
+            font-size: 10px;
+            font-weight: 700;
+            color: #fff;
+            text-align: center;
+            z-index: 10;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+
+        @media print {
+            .control-panel, .btn-add-card, .btn-delete-card, .btn-mode-toggle, .zoom-slider-panel { display: none !important; }
+            .workspace { margin-left: 0 !important; padding: 0 !important; background: transparent !important; }
+            .a4-page { box-shadow: none !important; width: 210mm !important; height: 297mm !important; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="control-panel">
+        <div>
+            <div class="panel-title">PDF форматер</div>
+            <div class="panel-desc">Делаем из грязи князи</div>
+        </div>
+
+        <div class="control-group">
+            <label>Шрифты интерфейса холста</label>
+            <div class="btn-row">
+                <button class="btn btn-secondary" onclick="changeDocumentFont('Inter')">Inter (Modern)</button>
+                <button class="btn btn-secondary" onclick="changeDocumentFont('Mono')">JetBrains Mono</button>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Шаблоны раскладки</label>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; color: rgba(255,255,255,0.3)">СЕТКА РЕФЕРЕНСОВ:</span>
+                <div class="layout-btn-row">
+                    <button class="btn btn-secondary" onclick="changeGridLayout('grid1', 'grid-3-col')">3 в ряд</button>
+                    <button class="btn btn-secondary" onclick="changeGridLayout('grid1', 'grid-2-big')">2 больших</button>
+                    <button class="btn btn-secondary" onclick="changeGridLayout('grid1', 'grid-accent')">Акцент</button>
+                </div>
+                <span style="font-size: 9px; color: rgba(255,255,255,0.3)">СЕТКА РЕЗУЛЬТАТОВ:</span>
+                <div class="layout-btn-row">
+                    <button class="btn btn-secondary" onclick="changeGridLayout('grid2', 'grid-3-col')">3 в ряд</button>
+                    <button class="btn btn-secondary" onclick="changeGridLayout('grid2', 'grid-2-big')">2 больших</button>
+                    <button class="btn btn-secondary" onclick="changeGridLayout('grid2', 'grid-accent')">Акцент</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Базовый концепт документа</label>
+            <div class="btn-row">
+                <button class="btn" onclick="setPreset('dark')">Dark Neon</button>
+                <button class="btn btn-secondary" onclick="setPreset('light')">Пока криво работает</button>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Интерактивный Свет</label>
+            <button class="btn" style="background: #007aff;" onclick="addNewSphere()">+ Добавить светящуюся сферу</button>
+            
+            <div id="sphereEditor" style="display: none; border-top: 1px solid rgba(255,255,255,0.08); margin-top: 8px; padding-top: 10px; flex-direction: column; gap: 8px;">
+                <label style="color: var(--accent-color); font-size: 9px;">НАСТРОЙКА ВЫБРАННОЙ СФЕРЫ</label>
+                <div class="color-picker-wrapper">
+                    <span style="font-size: 12px;">Цвет сферы</span>
+                    <input type="color" id="sphColor" oninput="updateActiveSphere()">
+                </div>
+                <div>
+                    <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:3px;">
+                        <span style="color:#86868b">РАЗМЕР ШАРА</span>
+                        <span id="sphSizeVal">400px</span>
+                    </div>
+                    <input type="range" id="sphSize" min="150" max="700" value="400" oninput="updateActiveSphere()">
+                </div>
+                <div>
+                    <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:3px;">
+                        <span style="color:#86868b">РАДИУС РАЗМЫТИЯ (BLUR)</span>
+                        <span id="sphBlurVal">140px</span>
+                    </div>
+                    <input type="range" id="sphBlur" min="40" max="250" value="140" oninput="updateActiveSphere()">
+                </div>
+                <button class="btn btn-danger" style="padding: 6px; font-size: 11px; margin-top: 4px;" onclick="deleteActiveSphere()">Удалить эту сферу</button>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Кастомизация сеток картинок</label>
+            <div>
+                <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:3px;">
+                    <span style="color:#86868b">СКРУГЛЕНИЕ КАРТОЧЕК</span>
+                    <span id="radiusVal">16px</span>
+                </div>
+                <input type="range" id="cardRadius" min="0" max="40" value="16" oninput="updateGlobalCardStyles()">
+            </div>
+            <div>
+                <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:3px;">
+                    <span style="color:#86868b">МЯГКИЕ ТЕНИ</span>
+                    <span id="shadowVal">0px</span>
+                </div>
+                <input type="range" id="cardShadow" min="0" max="40" value="0" oninput="updateGlobalCardStyles()">
+            </div>
+        </div>
+
+        <button class="btn btn-secondary btn-danger" style="margin-top: auto;" onclick="clearAllData()">🗑 Сбросить весь холст</button>
+        <button class="btn" style="background: #34c759; font-size: 14px; padding: 12px;" onclick="window.print()">🚀 Сохранить в PDF</button>
+    </div>
+
+    <div class="workspace">
+        <div class="a4-page" id="pageDoc">
+            <div id="spheresContainer" style="position: absolute; top:0; left:0; width:100%; height:100%; z-index:0;"></div>
+
+            <div class="doc-wrapper">
+                <header>
+                    <h1 contenteditable="true" id="docMainTitle">Визуальный Концепт и Результат</h1>
+                </header>
+
+                <div class="section" id="section1">
+                    <div class="section-header-row">
+                        <div class="section-title" contenteditable="true" id="txtSec1">Референсы</div>
+                        <button class="btn-add-card" onclick="createCardInGrid('grid1')">+ Добавить карточку</button>
+                    </div>
+                    <div class="grid grid-3-col" id="grid1"></div>
+                </div>
+
+                <div class="section" id="section2">
+                    <div class="section-header-row">
+                        <div class="section-title" contenteditable="true" id="txtSec2">Результат выполнения</div>
+                        <button class="btn-add-card" onclick="createCardInGrid('grid2')">+ Добавить карточку</button>
+                    </div>
+                    <div class="grid grid-3-col" id="grid2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const root = document.documentElement;
+        const container = document.getElementById('spheresContainer');
+        const pageDoc = document.getElementById('pageDoc');
+
+        let state = {
+            theme: 'dark',
+            cardRadius: 16,
+            cardShadow: 0,
+            fontFamily: 'Inter',
+            layouts: { grid1: 'grid-3-col', grid2: 'grid-3-col' },
+            texts: {
+                docMainTitle: "Визуальный Концепт и Результат",
+                txtSec1: "Референсы",
+                txtSec2: "Результат выполнения"
+            },
+            spheres: [
+                { id: 'sph_1', x: 0, y: 0, color: '#ff3b30', size: 450, blur: 150 },
+                { id: 'sph_2', x: 100, y: 100, color: '#9f33ff', size: 450, blur: 150 }
+            ],
+            grids: {
+                grid1: [
+                    { id: 'c1', label: 'Изображение 1P', img: '', scale: 1, x: 0, y: 0, mode: 'contain' }, 
+                    { id: 'c2', label: 'Изображение 2P', img: '', scale: 1, x: 0, y: 0, mode: 'contain' }, 
+                    { id: 'c3', label: 'Изображение 3P', img: '', scale: 1, x: 0, y: 0, mode: 'contain' }
+                ],
+                grid2: [
+                    { id: 'c4', label: 'Изображение 4P', img: '', scale: 1, x: 0, y: 0, mode: 'contain' }, 
+                    { id: 'c5', label: 'Изображение 5P', img: '', scale: 1, x: 0, y: 0, mode: 'contain' }, 
+                    { id: 'c6', label: 'Изображение 6P', img: '', scale: 1, x: 0, y: 0, mode: 'contain' }
+                ]
+            }
+        };
+
+        let activeSphereId = null;
+        let draggedCardId = null;
+        let draggedGridId = null;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const savedState = localStorage.getItem('vibeX_canvas_state');
+            if (savedState) {
+                const parsed = JSON.parse(savedState);
+                state = parsed;
+                // Миграция старых данных под новые поля мода
+                for(let g in state.grids) {
+                    state.grids[g].forEach(c => { if(!c.mode) c.mode = 'contain'; });
+                }
+            }
+            renderAll();
+        });
+
+        function saveState() { localStorage.setItem('vibeX_canvas_state', JSON.stringify(state)); }
+
+        function changeDocumentFont(fontType) {
+            state.fontFamily = fontType;
+            root.style.setProperty('--doc-font', fontType === 'Mono' ? "'JetBrains Mono', monospace" : "'Inter', sans-serif");
+            saveState();
+        }
+
+        function changeGridLayout(gridId, layoutClass) {
+            state.layouts[gridId] = layoutClass;
+            const gridEl = document.getElementById(gridId);
+            if (gridEl) gridEl.className = `grid ${layoutClass}`;
+            saveState();
+        }
+
+        function renderAll() {
+            if (state.theme === 'dark') {
+                root.style.setProperty('--doc-bg', '#09090b');
+                root.style.setProperty('--doc-text', '#ffffff');
+                root.style.setProperty('--card-bg', 'rgba(255, 255, 255, 0.03)');
+                root.style.setProperty('--card-border', 'rgba(255, 255, 255, 0.08)');
+            } else {
+                root.style.setProperty('--doc-bg', '#f4f4f7');
+                root.style.setProperty('--doc-text', '#1c1c1e');
+                root.style.setProperty('--card-bg', '#ffffff');
+                root.style.setProperty('--card-border', 'rgba(0, 0, 0, 0.06)');
+            }
+
+            document.getElementById('cardRadius').value = state.cardRadius;
+            document.getElementById('cardShadow').value = state.cardShadow;
+            updateGlobalCardStyles(false);
+            changeDocumentFont(state.fontFamily);
+
+            for (let id in state.texts) {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.innerHTML = state.texts[id];
+                    if (!el.dataset.listened) {
+                        el.addEventListener('input', () => { state.texts[id] = el.innerHTML; saveState(); });
+                        el.dataset.listened = true;
+                    }
+                }
+            }
+
+            container.innerHTML = '';
+            state.spheres.forEach(sph => renderSphereElement(sph));
+            renderGrid('grid1');
+            renderGrid('grid2');
+            closeSphereEditor();
+        }
+
+        function renderGrid(gridId) {
+            const gridEl = document.getElementById(gridId);
+            gridEl.innerHTML = '';
+            gridEl.className = `grid ${state.layouts[gridId] || 'grid-3-col'}`;
+
+            state.grids[gridId].forEach((card) => {
+                const cardEl = document.createElement('div');
+                cardEl.className = `card ${card.mode === 'cover' ? 'mode-cover' : ''} ${card.img ? 'has-img' : ''}`;
+                cardEl.dataset.id = card.id;
+                cardEl.draggable = true;
+
+                const isEmpty = card.img === '';
+
+                cardEl.innerHTML = `
+                    <button class="btn-delete-card" onclick="deleteCard('${gridId}', '${card.id}')">❌</button>
+                    <button class="btn-mode-toggle" onclick="toggleCardMode('${gridId}', '${card.id}')">${card.mode === 'cover' ? 'Вписать' : 'Заполнить'}</button>
+                    <div class="upload-zone ${isEmpty ? 'empty' : ''}" onclick="triggerFileInput('${card.id}')">
+                        <span>${isEmpty ? 'Загрузить фото' : 'Заменить фото'}</span>
+                        <input type="file" id="input_${card.id}" accept="image/*">
+                    </div>
+                    <div class="img-box">
+                        <img id="img_${card.id}" src="${card.img}" style="display: ${isEmpty ? 'none' : 'block'}; transform: translate(${card.x}px, ${card.y}px) scale(${card.scale});">
+                    </div>
+                    <div class="card-overlay"></div>
+                    <div class="zoom-slider-panel ${isEmpty ? '' : 'has-img'}" onclick="event.stopPropagation();">
+                        <input type="range" min="0.5" max="4" step="0.05" value="${card.scale}" oninput="updateCardZoom('${gridId}', '${card.id}', this.value)">
+                    </div>
+                    <div class="label" contenteditable="true" id="lbl_${card.id}">${card.label}</div>
+                `;
+
+                const fileInput = cardEl.querySelector(`input[type="file"]`);
+                fileInput.addEventListener('change', (e) => handleFile(e.target.files[0], gridId, card.id));
+
+                const zone = cardEl.querySelector('.upload-zone');
+                cardEl.addEventListener('dragover', (e) => { 
+                    e.preventDefault(); 
+                    zone.classList.add('dragover'); 
+                });
+                cardEl.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+                cardEl.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    zone.classList.remove('dragover');
+                    if(e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0], gridId, card.id);
+                });
+
+                cardEl.addEventListener('dragstart', (e) => {
+                    draggedCardId = card.id; draggedGridId = gridId;
+                    cardEl.classList.add('dragging');
+                });
+                cardEl.addEventListener('dragend', () => { cardEl.classList.remove('dragging'); draggedCardId = null; });
+                cardEl.addEventListener('drop', (e) => {
+                    if (draggedCardId && draggedCardId !== card.id && draggedGridId === gridId) {
+                        const arr = state.grids[gridId];
+                        const from = arr.findIndex(c => c.id === draggedCardId);
+                        const to = arr.findIndex(c => c.id === card.id);
+                        [arr[from], arr[to]] = [arr[to], arr[from]];
+                        saveState(); renderGrid(gridId);
+                    }
+                });
+
+                const imgEl = cardEl.querySelector(`#img_${card.id}`);
+                imgEl.addEventListener('mousedown', (e) => {
+                    if (isEmpty || card.mode === 'cover') return;
+                    e.preventDefault(); e.stopPropagation();
+                    let sX = e.clientX - card.x, sY = e.clientY - card.y;
+                    document.onmousemove = (ev) => {
+                        card.x = ev.clientX - sX; card.y = ev.clientY - sY;
+                        imgEl.style.transform = `translate(${card.x}px, ${card.y}px) scale(${card.scale})`;
+                    };
+                    document.onmouseup = () => { document.onmousemove = null; saveState(); };
+                });
+
+                cardEl.querySelector('.label').addEventListener('input', (e) => { card.label = e.target.innerHTML; saveState(); });
+
+                gridEl.appendChild(cardEl);
+            });
+        }
+
+        function toggleCardMode(gridId, cardId) {
+            const card = state.grids[gridId].find(c => c.id === cardId);
+            card.mode = card.mode === 'cover' ? 'contain' : 'cover';
+            card.x = 0; card.y = 0; card.scale = 1;
+            saveState(); renderGrid(gridId);
+        }
+
+        function updateCardZoom(gridId, cardId, value) {
+            const card = state.grids[gridId].find(c => c.id === cardId);
+            card.scale = parseFloat(value);
+            const img = document.getElementById(`img_${cardId}`);
+            if (img) img.style.transform = `translate(${card.x}px, ${card.y}px) scale(${card.scale})`;
+            saveState();
+        }
+
+        function createCardInGrid(gridId) {
+            const id = 'c' + Date.now();
+            state.grids[gridId].push({ id, label: 'Новое фото', img: '', scale: 1, x: 0, y: 0, mode: 'contain' });
+            saveState(); renderGrid(gridId);
+        }
+
+        function deleteCard(gridId, cardId) {
+            state.grids[gridId] = state.grids[gridId].filter(c => c.id !== cardId);
+            saveState(); renderGrid(gridId);
+        }
+
+        function triggerFileInput(id) { document.getElementById('input_' + id).click(); }
+
+        function handleFile(file, gridId, cardId) {
+            if (!file || !file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const card = state.grids[gridId].find(c => c.id === cardId);
+                card.img = e.target.result; card.scale = 1; card.x = 0; card.y = 0;
+                saveState(); renderGrid(gridId);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // ЛОГИКА СВЕТЯЩИХСЯ СФЕР
+        function renderSphereElement(sph) {
+            const el = document.createElement('div');
+            el.className = 'glow-sphere';
+            el.id = sph.id;
+            el.style.cssText = `width:${sph.size}px; height:${sph.size}px; background:${sph.color}; filter:blur(${sph.blur}px); opacity:${state.theme==='dark'?0.35:0.16}; left:${sph.x}px; top:${sph.y}px;`;
+            
+            el.addEventListener('mousedown', (e) => {
+                e.preventDefault(); selectSphere(sph.id);
+                let rect = pageDoc.getBoundingClientRect();
+                let sX = e.clientX - el.getBoundingClientRect().left - sph.size/2, sY = e.clientY - el.getBoundingClientRect().top - sph.size/2;
+                document.onmousemove = (ev) => {
+                    sph.x = ev.clientX - rect.left - sX; sph.y = ev.clientY - rect.top - sY;
+                    el.style.left = sph.x + 'px'; el.style.top = sph.y + 'px';
+                };
+                document.onmouseup = () => { document.onmousemove = null; saveState(); };
+            });
+            container.appendChild(el);
+        }
+
+        function addNewSphere() {
+            const id = 's' + Date.now();
+            const sph = { id, x: 400, y: 500, color: '#007aff', size: 400, blur: 140 };
+            state.spheres.push(sph); saveState(); renderSphereElement(sph); selectSphere(id);
+        }
+
+        function selectSphere(id) {
+            activeSphereId = id;
+            document.querySelectorAll('.glow-sphere').forEach(el => el.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            const sph = state.spheres.find(s => s.id === id);
+            document.getElementById('sphereEditor').style.display = 'flex';
+            document.getElementById('sphColor').value = sph.color;
+            document.getElementById('sphSize').value = sph.size;
+            document.getElementById('sphBlur').value = sph.blur;
+        }
+
+        function updateActiveSphere() {
+            const sph = state.spheres.find(s => s.id === activeSphereId);
+            const el = document.getElementById(activeSphereId);
+            sph.color = document.getElementById('sphColor').value;
+            sph.size = parseInt(document.getElementById('sphSize').value);
+            sph.blur = parseInt(document.getElementById('sphBlur').value);
+            el.style.cssText += `width:${sph.size}px; height:${sph.size}px; background:${sph.color}; filter:blur(${sph.blur}px);`;
+            saveState();
+        }
+
+        function deleteActiveSphere() {
+            state.spheres = state.spheres.filter(s => s.id !== activeSphereId);
+            document.getElementById(activeSphereId).remove();
+            closeSphereEditor(); saveState();
+        }
+
+        function closeSphereEditor() { activeSphereId = null; document.getElementById('sphereEditor').style.display = 'none'; }
+
+        function updateGlobalCardStyles(save = true) {
+            const rad = document.getElementById('cardRadius').value;
+            const sh = document.getElementById('cardShadow').value;
+            root.style.setProperty('--card-radius', rad + 'px');
+            root.style.setProperty('--card-shadow', sh > 0 ? `0 ${sh/2}px ${sh}px rgba(0,0,0,0.4)` : 'none');
+            state.cardRadius = parseInt(rad); state.cardShadow = parseInt(sh);
+            if (save) saveState();
+        }
+
+        function setPreset(theme) { state.theme = theme; saveState(); renderAll(); }
+        function clearAllData() { if(confirm('Сбросить всё?')) { localStorage.removeItem('vibeX_canvas_state'); location.reload(); } }
+    </script>
+</body>
+</html>
